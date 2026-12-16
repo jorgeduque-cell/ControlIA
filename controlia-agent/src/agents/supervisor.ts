@@ -3,7 +3,6 @@ import { getAIModelChain } from "../config/ai-provider.js";
 import { SUPERVISOR_PROMPT } from "../config/prompts.js";
 import { sendVoiceMessageTool } from "../tools/voice/send-voice-message.js";
 import { getContextValue } from "../utils/context.js";
-import { architectAgent } from "./architect.js";
 import { contentAgent } from "./content.js";
 import { contextAgent } from "./context.js";
 import { crmAgent } from "./crm.js";
@@ -45,7 +44,6 @@ export function createSupervisorAgent(memory: Memory) {
 			contentAgent,
 			documentAgent,
 			financeAgent,
-			architectAgent,
 			researchAgent,
 			notificationsAgent,
 			routingAgent,

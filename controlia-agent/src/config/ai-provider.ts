@@ -5,25 +5,21 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { config } from "./env.js";
 
 /**
- * Configuración de Providers — Híbrido Groq+OpenAI, CLIs para tareas pesadas
+ * Configuración de Providers — Híbrido Groq+OpenAI
  *
  * TIER        MODELO PRIMARIO      PARA
  * ─────────── ──────────────────── ─────────────────────────────────────────────
- * architect   OpenAI gpt-4o        Architect (razonamiento + delega a Claude/Kimi Code CLI)
+ * architect   OpenAI gpt-4o        Tier de máxima calidad (pruebas y tareas puntuales)
  * reasoning   OpenAI gpt-4o        Supervisor (routing de intenciones — calidad crítica)
  * fast        Groq Llama-3.3-70B   Finance, Routing, Research (14.4K req/día gratis)
  * nano        Groq Llama-3.1-8B    CRM, Sales, Inventory, Content, Document, Context, Notifications
  *
  * ¿POR QUÉ HÍBRIDO?
- * - Supervisor (reasoning) y Architect necesitan calidad top para routing + TS.
+ * - El Supervisor (reasoning) necesita calidad top para el routing de intenciones.
  * - Los 7+ agentes Nano viven en bucle de delegate_task → concentran el 80% del
  *   tráfico. Ponerlos en Groq libera los 30K TPM de OpenAI gpt-4o para el
  *   Supervisor, que ANTES se saturaba cuando Nano también golpeaba gpt-4o-mini
  *   (mismo TPM pool en cuenta Tier-1).
- *
- * TAREAS PESADAS (auto-aprendizaje, refactors, self-healing profundo):
- *   El Architect delega a `claude_code` (Claude Pro/Max) o `kimi_code` (Kimi Allegretto)
- *   vía shell-exec. No gastan tokens de API — usan tu suscripción fija.
  *
  * FALLBACK EN CASCADA (si el primario falla):
  *   Groq → OpenAI → Cerebras → Gemini → Anthropic → DeepSeek → Moonshot
@@ -59,7 +55,7 @@ const hasCerebras = !!(
 
 // Log providers activos al arrancar
 const activos = [
-	hasOpenAI && `OpenAI gpt-4o (PRIMARIO: architect + reasoning)`,
+	hasOpenAI && `OpenAI gpt-4o (PRIMARIO: reasoning)`,
 	hasGroq && `Groq (PRIMARIO: fast Llama-70B + nano Llama-8B)`,
 	hasCerebras && `Cerebras (fallback: 1M tokens/día)`,
 	hasGemini && `Gemini 1.5 Flash (fallback: 1500/día)`,
@@ -127,7 +123,7 @@ export const openAIProvider = hasOpenAI
 // ── Modelos ───────────────────────────────────────────────────────────────────
 
 const MODELS = {
-	// Architect — máxima calidad para código TypeScript en producción
+	// Tier architect — máxima calidad
 	ANTHROPIC_ARCHITECT: "claude-sonnet-4-6",
 	ANTHROPIC_HAIKU: "claude-haiku-4-5-20251001",
 
@@ -226,7 +222,7 @@ export function getAIModelChain(tier: BrainTier = "fast"): ModelEntry[] {
 	const chain: ModelEntry[] = [];
 
 	if (tier === "architect" || tier === "reasoning") {
-		// Supervisor / Architect: calidad primero, Groq 70B como red de seguridad.
+		// Supervisor / tier architect: calidad primero, Groq 70B como red de seguridad.
 		if (openAIProvider)
 			chain.push({
 				id: `openai-${MODELS.OPENAI_REASONING}`,

@@ -2,7 +2,6 @@
 """
 ===========================================================================
   CONTROLIA SAAS — Automated Test Suite
-  Author: Antigravity Core Engine
 ===========================================================================
   Run with:
     python -m pytest tests/test_system.py -v --tb=short

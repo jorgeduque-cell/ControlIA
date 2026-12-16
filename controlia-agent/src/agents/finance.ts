@@ -10,6 +10,7 @@ import { cashFlowTool } from "../tools/finance/cash-flow.js";
 import { incomeStatementTool } from "../tools/finance/income-statement.js";
 import { pnlReportTool } from "../tools/finance/pnl-report.js";
 import { profitabilityAnalysisTool } from "../tools/finance/profitability-analysis.js";
+import { readImageTool } from "../tools/vision/read-image.js";
 
 // Reasoning toolkit: permite al agente "pensar" antes de calcular métricas
 // financieras complejas (rentabilidad, análisis de morosidad, flujo de caja).
@@ -24,7 +25,7 @@ export const financeAgent = new Agent({
 	name: "Finance",
 	id: "finance-agent",
 	purpose:
-		"Contabilidad, finanzas, estado de resultados y análisis de rentabilidad",
+		"Contabilidad, finanzas, estado de resultados, análisis de rentabilidad y lectura de facturas",
 	instructions: FINANCE_AGENT_PROMPT,
 	model: getAIModelChain("fast"),
 	tools: [
@@ -37,6 +38,7 @@ export const financeAgent = new Agent({
 		chartAgingTool,
 		chartFlujoCajaTool,
 		convertCurrencyTool,
+		readImageTool, // Lee fotos de facturas y documentos (GPT-4o Vision)
 		reasoningToolkit,
 	],
 	maxOutputTokens: 1024,

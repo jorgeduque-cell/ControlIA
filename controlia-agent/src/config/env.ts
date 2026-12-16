@@ -30,7 +30,7 @@ const envSchema = z.object({
 	// OpenAI - Embeddings (text-embedding-3-small) + fallback
 	OPENAI_API_KEY: z.string().startsWith("sk-").optional().or(z.literal("")),
 
-	// Tavily - Web search real para el Architect (https://tavily.com)
+	// Tavily - Web search real para el agente Research (https://tavily.com)
 	TAVILY_API_KEY: z.string().optional().or(z.literal("")),
 
 	// Serper - Alternativa a Tavily (Google Search API)
@@ -65,9 +65,6 @@ const envSchema = z.object({
 	SMTP_USER: z.string().optional().or(z.literal("")),
 	SMTP_PASS: z.string().optional().or(z.literal("")),
 	SMTP_FROM: z.string().email().optional().or(z.literal("")),
-
-	// Self-healing (deshabilitado por defecto — evita reescritura de archivos por LLM)
-	SELF_HEAL_REWRITE: z.string().optional().or(z.literal("")),
 });
 
 export const config = envSchema.parse(process.env);

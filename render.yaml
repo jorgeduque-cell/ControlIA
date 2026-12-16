@@ -2,6 +2,7 @@ services:
   - type: web
     name: controlia-saas
     runtime: python
+    rootDir: v1-bot-python
     plan: free
     buildCommand: pip install -r requirements.txt
     startCommand: python bot.py

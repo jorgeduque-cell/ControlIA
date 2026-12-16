@@ -4,7 +4,6 @@ import { createTool } from "@voltagent/core";
 import axios from "axios";
 import OpenAI from "openai";
 import { z } from "zod";
-import { logArchitectAction } from "../../services/architect-logger.js";
 
 const openai = new OpenAI({
 	apiKey: process.env.OPENAI_API_KEY,
@@ -33,19 +32,8 @@ export const readImageTool = createTool({
 			.describe("Extraer datos en formato estructurado (JSON)"),
 	}),
 
-	execute: async (params, options) => {
-		const userRequest =
-			options?.context?.get("lastUserMessage") || "Análisis de imagen";
-
+	execute: async (params) => {
 		console.log(`[read_image] Iniciando análisis de: ${params.imageUrl}`);
-
-		logArchitectAction({
-			timestamp: new Date().toISOString(),
-			type: "image_read",
-			status: "started",
-			details: `Analizando imagen: ${params.imageUrl.substring(0, 50)}...`,
-			userRequest: String(userRequest),
-		});
 
 		try {
 			let imageData: string;
@@ -119,14 +107,6 @@ export const readImageTool = createTool({
 				response.choices[0]?.message?.content ||
 				"No se pudo analizar la imagen";
 
-			logArchitectAction({
-				timestamp: new Date().toISOString(),
-				type: "image_read",
-				status: "completed",
-				details: `Imagen analizada exitosamente. Longitud del análisis: ${analysis.length} caracteres`,
-				userRequest: String(userRequest),
-			});
-
 			return {
 				success: true,
 				message: "✅ Imagen analizada correctamente",
@@ -135,13 +115,6 @@ export const readImageTool = createTool({
 				prompt: userPrompt,
 			};
 		} catch (error) {
-			logArchitectAction({
-				timestamp: new Date().toISOString(),
-				type: "error",
-				status: "failed",
-				details: `Error leyendo imagen: ${error instanceof Error ? error.message : String(error)}`,
-				userRequest: String(userRequest),
-			});
 
 			console.error("[read_image] Error:", error);
 			return {

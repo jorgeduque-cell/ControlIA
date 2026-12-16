@@ -1,8 +1,7 @@
 /**
  * Monitor de Errores en Tiempo Real
  *
- * Captura errores no manejados, intenta auto-curación y
- * notifica al admin de Telegram si el fix falla.
+ * Captura errores no manejados y notifica al admin de Telegram.
  */
 
 import { config } from "../config/env.js";

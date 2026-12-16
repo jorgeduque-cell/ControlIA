@@ -3,7 +3,6 @@
 ===========================================================================
   CONTROLIA SAAS — Multi-Tenant Telegram Sales Bot
   Entry Point
-  Author: Antigravity Core Engine
 ===========================================================================
   ENVIRONMENT VARIABLES (REQUIRED):
     - TELEGRAM_BOT_TOKEN    → Bot token from @BotFather

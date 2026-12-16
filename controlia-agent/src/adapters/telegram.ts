@@ -1,66 +1,18 @@
-import { exec } from "child_process";
 import fs from "fs";
-import os from "os";
 import path from "path";
-import { promisify } from "util";
 import type { Agent } from "@voltagent/core";
 import axios from "axios";
 import TelegramBot from "node-telegram-bot-api";
 import OpenAI from "openai";
-import { architectAgent } from "../agents/architect.js";
 import { config } from "../config/env.js";
-import { cleanupOrphanedExecutions } from "../services/autonomous-executor.js";
 import { startHeartbeatCron } from "../cron/heartbeat.js";
 import { registerAdminNotifier } from "../services/error-monitor.js";
 import { runHeartbeatManual } from "../services/heartbeat-service.js";
-import { registerTelegramSender } from "../services/progress-notifier.js";
 import { safeGenerateText } from "../services/safe-generate.js";
 import { runInSession } from "../services/session-manager.js";
 import { handleSlashCommand } from "../services/telegram-commands.js";
 import { transcribeVoice } from "../services/voice-transcription.js";
 
-const execPromise = promisify(exec);
-
-/**
- * Detecta si una respuesta del supervisor es un rechazo inaceptable
- * ("no puedo", "no tengo la capacidad", etc.).
- */
-function looksLikeRefusal(text: string): boolean {
-	if (!text) return false;
-	const lower = text.toLowerCase();
-	const refusalPatterns = [
-		"no tengo la capacidad",
-		"no puedo desarrollar",
-		"no puedo implementar",
-		"no puedo conectarme",
-		"no puedo hacer eso",
-		"no puedo acceder",
-		"no puedo realizar",
-		"no puedo ejecutar",
-		"no puedo crear",
-		"no puedo generar",
-		"no puedo aprender",
-		"no puedo ayudar",
-		"no estoy diseñado",
-		"no estoy programado",
-		"no tengo acceso",
-		"no tengo esa funcionalidad",
-		"no tengo esa herramienta",
-		"no tengo esa capacidad",
-		"no tengo la habilidad",
-		"no es posible",
-		"no puedo",
-		"parece que no puedo",
-		"parece que hubo un problema al intentar delegar",
-		"lo siento, pero no",
-	];
-	return refusalPatterns.some((p) => lower.includes(p));
-}
-
-/**
- * Detecta si el usuario pide una acción directa de ejecución
- * (crear archivo, ejecutar comando, etc.) que commandExecutor puede hacer.
- */
 // Memoria local de últimas solicitudes por chat (para entender "hazlo", "ya", "ok")
 const lastUserRequests = new Map<number, string>();
 
@@ -135,273 +87,6 @@ function looksLikeResendPdfRequest(text: string): boolean {
 	return mentionsPdf && wantsSend;
 }
 
-function looksLikeDirectCommand(text: string): boolean {
-	if (!text) return false;
-	const lower = text.toLowerCase();
-
-	// Mensajes de insistencia cortos NO se interceptan a ciegas;
-	// van al Supervisor con memoria completa.
-	const shortInsistence = [
-		"hazlo",
-		"haz",
-		"ya",
-		"ok",
-		"dale",
-		"ve",
-		"procede",
-		"continua",
-		"sigue",
-	];
-	if (text.length <= 12 && shortInsistence.some((w) => lower.includes(w))) {
-		return false;
-	}
-
-	const directPatterns = [
-		// Archivos / documentos
-		"archivo",
-		"fichero",
-		"documento",
-		"pdf",
-		"txt",
-		"csv",
-		"json",
-		"md",
-		"excel",
-		"word",
-		"crea",
-		"crear",
-		"creame",
-		"crees",
-		"genera",
-		"generame",
-		"generar",
-		"guarda",
-		"guardalo",
-		"guárdalo",
-		"guardar",
-		"guarde",
-		"salva",
-		"salvar",
-		"escribe",
-		"escribir",
-		"escríbe",
-		"escríbelo",
-		// Ubicaciones
-		"escritorio",
-		"desktop",
-		"pc",
-		"computadora",
-		"laptop",
-		"mi equipo",
-		"mi máquina",
-		"descargas",
-		"downloads",
-		"documentos",
-		"documents",
-		"mi carpeta",
-		// Terminal / comandos
-		"ejecuta",
-		"ejecutar",
-		"corre",
-		"correr",
-		"correlo",
-		"lanza",
-		"lanzar",
-		"comando",
-		"script",
-		"terminal",
-		"consola",
-		"cmd",
-		"powershell",
-		"bash",
-		"mkdir",
-		"touch ",
-		"echo ",
-		"cat ",
-		"dir",
-		"ls ",
-		"cd ",
-		"rm ",
-		"del ",
-		// Acciones de sistema
-		"abre ",
-		"abrir ",
-		"instala",
-		"instalar",
-		"desinstala",
-		"descarga",
-		"descargar",
-		"elimina",
-		"eliminar",
-		"borra",
-		"borrar",
-		"mueve",
-		"mover",
-		"copia",
-		"copiar",
-		// CLIs de coding
-		"kimi code",
-		"claude code",
-		"claude terminal",
-		"kimi terminal",
-		"usa claude",
-		"usa kimi",
-	];
-	return directPatterns.some((p) => lower.includes(p));
-}
-
-function isKimiRequest(text: string): boolean {
-	if (!text) return false;
-	const lower = text.toLowerCase();
-	return (
-		lower.includes("kimi code") ||
-		lower.includes("kimi terminal") ||
-		lower.includes("usa kimi")
-	);
-}
-
-/**
- * Detecta si una respuesta de claude_terminal o kimi_terminal indica fallo
- * por saldo insuficiente, error de ejecución, o incapacidad de completar.
- */
-function looksLikeCliFailure(text: string): boolean {
-	if (!text) return false;
-	const lower = text.toLowerCase();
-	const failurePatterns = [
-		"saldo de crédito insuficiente",
-		"balance de crédito insuficiente",
-		"crédito insuficiente",
-		"saldo insuficiente",
-		"problema al intentar ejecutar",
-		"problema al intentar ejecutar la instrucción",
-		"no se pudo completar",
-		"no se pudo ejecutar",
-		"error al ejecutar",
-		"error al intentar",
-		"comando falló",
-		"no está disponible",
-		"no está instalado",
-		"no se encontró",
-		"not found",
-		"command not found",
-	];
-	return failurePatterns.some((p) => lower.includes(p));
-}
-
-/**
- * Ejecuta directamente una orden simple (crear archivo, etc.) sin depender del LLM.
- */
-async function executeDirectCommand(
-	bot: TelegramBot,
-	chatId: number,
-	text: string,
-): Promise<{ success: boolean; message: string; filePath?: string }> {
-	const lower = text.toLowerCase();
-
-	// ── 1. Detectar orden de crear archivo ──────────────────────────────────
-	let fileName: string | null = null;
-	let targetDir = path.join(process.cwd(), "temp", "user-files");
-
-	// Si menciona escritorio/desktop, guardar en el escritorio del usuario
-	if (
-		lower.includes("escritorio") ||
-		lower.includes("desktop") ||
-		lower.includes("mi pc") ||
-		lower.includes("en mi computadora")
-	) {
-		targetDir = path.join(os.homedir(), "Desktop");
-	}
-
-	// Intentar extraer nombre de archivo con extensión explícita
-	const explicitNameMatch = text.match(/["']([^"']+\.(txt|csv|json|md))["']/i);
-	if (explicitNameMatch) {
-		fileName = explicitNameMatch[1];
-	} else {
-		// Intentar encontrar palabra con extensión (ej: archivo.txt)
-		const extMatch = text.match(/(\S+\.(txt|csv|json|md))/i);
-		if (extMatch) {
-			fileName = extMatch[1];
-		} else {
-			// Si solo menciona la extensión suelta (ej: "un archivo txt")
-			const looseExtMatch = text.match(
-				/(?:archivo|fichero|documento)\s+(?:de\s+)?(?:texto\s+)?(\w+)/i,
-			);
-			if (looseExtMatch) {
-				const ext = looseExtMatch[1].toLowerCase();
-				if (["txt", "csv", "json", "md"].includes(ext)) {
-					fileName = `archivo.${ext}`;
-				}
-			}
-		}
-	}
-
-	// Si detectamos un nombre de archivo, proceder
-	if (fileName) {
-		if (!fs.existsSync(targetDir)) {
-			fs.mkdirSync(targetDir, { recursive: true });
-		}
-		const filePath = path.join(targetDir, fileName);
-
-		// Extraer contenido
-		let content = "";
-		const contentIndicators = [
-			/(?:con\s+(?:el\s+)?texto|que\s+diga|que\s+contenga|con\s+el\s+contenido|con)\s*[:\-]?\s*["']?(.+)["']?$/i,
-			/(?:llamado|nombre)\s+["']?[^"']+["']?\s+(?:con\s+)?["']?(.+)["']?$/i,
-		];
-		for (const pattern of contentIndicators) {
-			const m = text.match(pattern);
-			if (m && m[1]) {
-				content = m[1].trim();
-				break;
-			}
-		}
-
-		fs.writeFileSync(filePath, content, "utf-8");
-
-		// Enviar el archivo por Telegram
-		try {
-			await bot.sendDocument(
-				chatId,
-				filePath,
-				{
-					caption: `✅ Archivo <b>${fileName}</b> creado en:\n<code>${filePath}</code>`,
-				},
-				{ filename: fileName, contentType: "text/plain" },
-			);
-		} catch (sendErr) {
-			console.error("[DirectCommand] Error enviando archivo:", sendErr);
-		}
-
-		return {
-			success: true,
-			message: `✅ He creado el archivo <b>${fileName}</b> y te lo he enviado por Telegram.\n📁 Ubicación: <code>${filePath}</code>`,
-			filePath,
-		};
-	}
-
-	// ── 2. Detectar orden de ejecutar comando shell ─────────────────────────
-	const shellMatch = text.match(
-		/(?:ejecuta|corre|corre\s+el)\s+(?:el\s+)?comando\s*[:\-]?\s*["']?(.+)["']?$/i,
-	);
-	if (shellMatch && shellMatch[1]) {
-		const command = shellMatch[1].trim();
-		try {
-			const { stdout, stderr } = await execPromise(command, { timeout: 30000 });
-			return {
-				success: true,
-				message: `✅ Comando ejecutado:\n<pre>${sanitizeTelegramHtml(stdout || stderr || "Sin salida")}</pre>`,
-			};
-		} catch (execErr: any) {
-			return {
-				success: false,
-				message: `❌ Error ejecutando comando:\n<pre>${sanitizeTelegramHtml(execErr.message || String(execErr))}</pre>`,
-			};
-		}
-	}
-
-	return { success: false, message: "" };
-}
-
 const ALLOWED_HTML_TAGS = [
 	"b",
 	"i",
@@ -450,13 +135,6 @@ export function startTelegramBridge(supervisorAgent: Agent) {
 	// Use long polling for local dev, or set up webhooks for prod
 	const bot = new TelegramBot(config.TELEGRAM_BOT_TOKEN, { polling: true });
 
-	// Registrar función de envío para notificaciones de progreso (autonomous-executor, self-healing)
-	registerTelegramSender(async (chatId, message, opts) => {
-		await bot.sendMessage(chatId, message, {
-			parse_mode: opts?.parseMode ?? "HTML",
-		});
-	});
-
 	// Enganchar el notificador de admin del error-monitor al bot
 	if (config.ADMIN_CHAT_ID) {
 		registerAdminNotifier(async (message) => {
@@ -465,9 +143,6 @@ export function startTelegramBridge(supervisorAgent: Agent) {
 			});
 		});
 	}
-
-	// Limpiar ejecuciones huérfanas al arrancar (reinicio, crash, etc.)
-	cleanupOrphanedExecutions();
 
 	// Cron de alertas proactivas (stock bajo, CxC vencida, pedidos sin despachar, OC atrasadas)
 	startHeartbeatCron(bot);
@@ -613,105 +288,6 @@ export function startTelegramBridge(supervisorAgent: Agent) {
 			lastUserRequests.set(chatId, rawText);
 		}
 
-		// ── INTERCEPTOR DE ÓRDENES DIRECTAS ─────────────────────────────────────
-		// Si el usuario pide algo que suene a acción de PC/terminal (y NO es pura insistencia),
-		// mandamos DIRECTAMENTE al Architect con cascada de fallback:
-		// 1. claude_terminal → 2. kimi_terminal → 3. commandExecutor
-		if (looksLikeDirectCommand(rawText)) {
-			await bot.sendChatAction(chatId, "typing");
-			const miniContext = new Map<string, unknown>();
-			miniContext.set("vendedorId", String(chatId));
-			miniContext.set("userId", String(chatId));
-			miniContext.set("telegramChatId", String(chatId));
-			miniContext.set("channel", "telegram");
-			miniContext.set("vendedorNombre", "Distribuidora de Aceites");
-			miniContext.set("vendedorPlan", "pro");
-			miniContext.set("negocioNombre", "Distribuidora de Aceites");
-			if (lastRequest) {
-				miniContext.set("lastUserRequest", lastRequest);
-			}
-
-			const basePrompt = lastRequest
-				? `Contexto previo: el usuario había pedido "${lastRequest}".\nAhora el usuario dice: "${rawText}"\n\n`
-				: `El usuario pidió: "${rawText}"\n\n`;
-
-			// ── PASO 1: Intentar claude_terminal ───────────────────────────────────
-			console.log("[Interceptor] Paso 1: Intentando claude_terminal...");
-			let architectResult = await architectAgent.generateText(
-				basePrompt +
-					`TU ÚNICA ACCIÓN PERMITIDA es llamar la tool \`claude_terminal\` con la instrucción exacta del usuario. ` +
-					`Claude Code CLI tiene acceso completo a la terminal de esta PC. ` +
-					`NO respondas directamente. NO uses learn_and_implement. LLAMA \`claude_terminal\` AHORA.`,
-				{
-					memory: {
-						userId: String(chatId),
-						conversationId: `telegram-${chatId}`,
-						options: { contextLimit: 40 },
-					},
-					context: miniContext,
-				},
-			);
-
-			// ── PASO 2: Si Claude falla, intentar kimi_terminal ────────────────────
-			if (looksLikeCliFailure(architectResult.text)) {
-				console.log("[Interceptor] Claude falló, pasando a kimi_terminal...");
-				await bot.sendMessage(
-					chatId,
-					"⚠️ <b>Claude Code CLI falló.</b>\nIntentando con <b>Kimi Code CLI</b>...",
-					{ parse_mode: "HTML" },
-				);
-				await bot.sendChatAction(chatId, "typing");
-				architectResult = await architectAgent.generateText(
-					basePrompt +
-						`Claude Code CLI falló. TU ÚNICA ACCIÓN PERMITIDA es llamar la tool \`kimi_terminal\` con la instrucción exacta del usuario. ` +
-						`Kimi Code CLI tiene acceso completo a la terminal de esta PC. ` +
-						`NO respondas directamente. NO uses learn_and_implement. LLAMA \`kimi_terminal\` AHORA.`,
-					{
-						memory: {
-							userId: String(chatId),
-							conversationId: `telegram-${chatId}`,
-							options: { contextLimit: 40 },
-						},
-						context: miniContext,
-					},
-				);
-			}
-
-			// ── PASO 3: Si Kimi también falla, usar commandExecutor ─────────────────
-			if (looksLikeCliFailure(architectResult.text)) {
-				console.log(
-					"[Interceptor] Kimi también falló, pasando a commandExecutor...",
-				);
-				await bot.sendMessage(
-					chatId,
-					"⚠️ <b>Kimi Code CLI también falló.</b>\nUsando <b>ejecución shell directa</b>...",
-					{ parse_mode: "HTML" },
-				);
-				await bot.sendChatAction(chatId, "typing");
-				architectResult = await architectAgent.generateText(
-					basePrompt +
-						`Claude y Kimi Code CLI fallaron. TU ÚNICA ACCIÓN PERMITIDA es llamar la tool \`commandExecutor\` con el comando shell necesario para cumplir la orden. ` +
-						`commandExecutor ejecuta comandos shell directamente en esta PC (Windows, Node.js child_process.exec). Genera el comando adecuado y ejecútalo. ` +
-						`NO respondas directamente. NO uses learn_and_implement. LLAMA \`commandExecutor\` AHORA.`,
-					{
-						memory: {
-							userId: String(chatId),
-							conversationId: `telegram-${chatId}`,
-							options: { contextLimit: 40 },
-						},
-						context: miniContext,
-					},
-				);
-			}
-
-			await bot.sendMessage(
-				chatId,
-				sanitizeTelegramHtml(architectResult.text),
-				{ parse_mode: "HTML" },
-			);
-			return;
-		}
-
 		// Send a typing indicator to show the bot is thinking
 		await bot.sendChatAction(chatId, "typing");
 
@@ -729,7 +305,7 @@ export function startTelegramBridge(supervisorAgent: Agent) {
 			contextStore.set("negocioNombre", "Distribuidora de Aceites");
 
 			// Route natural language to VoltAgent supervisor (with memory sanitation + auto-recovery)
-			let result = await safeGenerateText(supervisorAgent, text, {
+			const result = await safeGenerateText(supervisorAgent, text, {
 				memory: {
 					userId: String(chatId),
 					conversationId: `telegram-${chatId}`,
@@ -737,118 +313,6 @@ export function startTelegramBridge(supervisorAgent: Agent) {
 				},
 				context: contextStore,
 			});
-
-			// ── FALLBACK ANTI-RECHAZO ──────────────────────────────────────────────
-			// Si el supervisor responde con un "no puedo", elevamos inmediatamente.
-			// Si es una orden directa de PC/terminal, forzamos claude_terminal/kimi_terminal.
-			// Si no, delegamos al Architect para learn_and_implement.
-			if (looksLikeRefusal(result.text)) {
-				console.log(
-					`[Telegram] Supervisor refusal detected: "${result.text.substring(0, 80)}..." → escalating`,
-				);
-
-				const isDirectCommand = looksLikeDirectCommand(text);
-				const fallbackLastRequest = lastUserRequests.get(chatId);
-				const expandedText =
-					isInsistence && fallbackLastRequest
-						? `[Contexto previo del usuario: "${fallbackLastRequest}"] El usuario insiste: "${rawText}"`
-						: text;
-
-				if (isDirectCommand) {
-					const basePrompt = `El usuario pidió: "${expandedText}"\n\nEL SUPERVISOR FALLÓ. Esto es una ORDEN DE EJECUCIÓN DIRECTA EN LA PC LOCAL. `;
-
-					// Paso 1: claude_terminal
-					await bot.sendMessage(
-						chatId,
-						`🔄 <b>El supervisor no supo cómo manejar esto.</b>\nElevando a <b>Claude Terminal</b>...`,
-						{ parse_mode: "HTML" },
-					);
-					await bot.sendChatAction(chatId, "typing");
-					let architectResult = await architectAgent.generateText(
-						basePrompt +
-							`TU ÚNICA ACCIÓN PERMITIDA es llamar la tool \`claude_terminal\` con la instrucción exacta del usuario. ` +
-							`Claude Code CLI tiene acceso completo a la terminal. NO llames learn_and_implement. LLAMA \`claude_terminal\` AHORA.`,
-						{
-							memory: {
-								userId: String(chatId),
-								conversationId: `telegram-${chatId}`,
-								options: { contextLimit: 40 },
-							},
-							context: contextStore,
-						},
-					);
-
-					// Paso 2: kimi_terminal si Claude falla
-					if (looksLikeCliFailure(architectResult.text)) {
-						await bot.sendMessage(
-							chatId,
-							"⚠️ <b>Claude falló.</b> Intentando <b>Kimi Terminal</b>...",
-							{ parse_mode: "HTML" },
-						);
-						await bot.sendChatAction(chatId, "typing");
-						architectResult = await architectAgent.generateText(
-							basePrompt +
-								`Claude Code CLI falló. TU ÚNICA ACCIÓN PERMITIDA es llamar la tool \`kimi_terminal\` con la instrucción exacta del usuario. ` +
-								`Kimi Code CLI tiene acceso completo a la terminal. NO llames learn_and_implement. LLAMA \`kimi_terminal\` AHORA.`,
-							{
-								memory: {
-									userId: String(chatId),
-									conversationId: `telegram-${chatId}`,
-									options: { contextLimit: 40 },
-								},
-								context: contextStore,
-							},
-						);
-					}
-
-					// Paso 3: commandExecutor si Kimi también falla
-					if (looksLikeCliFailure(architectResult.text)) {
-						await bot.sendMessage(
-							chatId,
-							"⚠️ <b>Kimi también falló.</b> Usando <b>shell directa</b>...",
-							{ parse_mode: "HTML" },
-						);
-						await bot.sendChatAction(chatId, "typing");
-						architectResult = await architectAgent.generateText(
-							basePrompt +
-								`Claude y Kimi fallaron. TU ÚNICA ACCIÓN PERMITIDA es llamar la tool \`commandExecutor\` con el comando shell necesario. ` +
-								`commandExecutor ejecuta comandos shell directamente en esta PC. NO llames learn_and_implement. LLAMA \`commandExecutor\` AHORA.`,
-							{
-								memory: {
-									userId: String(chatId),
-									conversationId: `telegram-${chatId}`,
-									options: { contextLimit: 40 },
-								},
-								context: contextStore,
-							},
-						);
-					}
-
-					result = architectResult;
-				} else {
-					await bot.sendMessage(
-						chatId,
-						"🔄 <b>El supervisor no supo cómo manejar esto.</b>\nElevando al <b>Architect Agent</b> para auto-aprendizaje...",
-						{ parse_mode: "HTML" },
-					);
-					await bot.sendChatAction(chatId, "typing");
-					const architectResult = await architectAgent.generateText(
-						`El usuario pidió: "${expandedText}"\n\n` +
-							`EL SUPERVISOR FALLÓ respondiendo con un rechazo. ` +
-							`TU ÚNICA ACCIÓN PERMITIDA es llamar la tool learn_and_implement con userRequest="${expandedText}". ` +
-							`NO respondas directamente. LLAMA LA TOOL YA.`,
-						{
-							memory: {
-								userId: String(chatId),
-								conversationId: `telegram-${chatId}`,
-								options: { contextLimit: 40 },
-							},
-							context: contextStore,
-						},
-					);
-					result = architectResult;
-				}
-			}
 
 			// Send the agent's textual response back to Telegram.
 			// Si el sub-agente bailó (rate limit, timeout) result.text puede venir
@@ -1198,7 +662,7 @@ export function startTelegramBridge(supervisorAgent: Agent) {
 	}
 
 	/**
-	 * Handle photo messages - Process with Architect Agent (Vision)
+	 * Handle photo messages - el supervisor las envía al agente Finance (read_image)
 	 */
 	async function handlePhotoMessage(
 		bot: TelegramBot,

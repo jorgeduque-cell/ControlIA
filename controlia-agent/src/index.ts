@@ -82,9 +82,8 @@ startTelegramBridge(supervisorAgent);
 // Start the WhatsApp Business API Bridge!
 startWhatsAppBridge(supervisorAgent);
 
-// Start error monitoring for self-healing
+// Monitoreo de errores: avisa al administrador por Telegram
 startErrorMonitoring();
-console.log("🩺 Sistema de auto-curación activado");
 
 // Start long-term memory consolidator (runs every hour in background)
 startMemoryConsolidator();
