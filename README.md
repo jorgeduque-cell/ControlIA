@@ -4,7 +4,7 @@
 
 # ControlIA: AI sales assistant that runs a distributor's daily operation from chat
 
-Built from my own job. I was a salesperson at an edible-oil distributor in Bogotá, Colombia, and I built ControlIA to run my daily work from my phone. The company kept using it, and it grew from a command bot into a multi-agent assistant.
+Built from the inside of a real business. After years selling edible oil, I started ControlIA in mid-2024 at JD Trading Oil, an edible-oil distributor in Bogotá, Colombia, so the sales work could run from a phone. The company used it every day, and I kept developing it at Sunriver Solutions, where it grew from a command bot into a multi-agent assistant.
 
 ## The problem
 
@@ -46,6 +46,8 @@ A **supervisor** agent understands each message and delegates to the right speci
 | **Research** | Web search for market prices and competitors |
 | **Routing** | Geocoding, route optimization, plan of the day |
 | **Notifications** | Overdue clients, demand forecast, reminders, WhatsApp messages |
+
+An earlier build also had an experimental eleventh agent that could write code and run commands on the server without human approval. I removed it: an assistant that runs a business's money and clients should not change its own code.
 
 **Design choices**
 
