@@ -6,7 +6,7 @@ const envSchema = z.object({
 		.default("development"),
 	DATABASE_URL: z.string().url(),
 
-	// Anthropic (Claude Sonnet 4.6) - Architect tier (solo generación de código)
+	// Anthropic (Claude) - fallback opcional
 	ANTHROPIC_API_KEY: z.string().startsWith("sk-").optional().or(z.literal("")),
 
 	// Google Gemini - Reasoning tier (Supervisor) - FREE tier disponible

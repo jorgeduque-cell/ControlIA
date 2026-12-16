@@ -42,6 +42,7 @@ controlia-agent/node_modules/
 controlia-agent/dist/
 controlia-agent/.env
 controlia-agent/.env.*
+!controlia-agent/.env.example
 controlia-agent/.voltagent/
 controlia-agent/.playwright-mcp/
 controlia-agent/.turbo/

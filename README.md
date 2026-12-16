@@ -68,19 +68,23 @@ ControlIA/
 
 ## Running it
 
-**v2** (Node.js 22, PostgreSQL with pgvector, an OpenAI key and a Telegram bot token):
+**v2** needs Node.js 22+, PostgreSQL 16 with the PostGIS and pgvector extensions available, an OpenAI API key and a Telegram bot token.
 
 ```bash
 cd controlia-agent
+cp .env.example .env      # fill in DATABASE_URL, TELEGRAM_BOT_TOKEN and OPENAI_API_KEY
 npm install
-npx prisma generate
+npm run db:setup          # enables the extensions and creates the tables
 npm run dev
 ```
 
-**v1** (Python 3.11, PostgreSQL, a Telegram bot token):
+The agent server starts on `http://localhost:3141` and the bot starts listening on Telegram.
+
+**v1** needs Python 3.11+, PostgreSQL and a Telegram bot token. It creates its own tables on first run.
 
 ```bash
 cd v1-bot-python
+cp .env.example .env      # fill in TELEGRAM_BOT_TOKEN and DATABASE_URL
 pip install -r requirements.txt
 python bot.py
 ```
